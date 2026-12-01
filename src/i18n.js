@@ -56,6 +56,14 @@ export const translations = {
     coverImage: "Course Cover Image",
     coverHint: "Click to upload a cover image (JPG, PNG)",
     changeImage: "Change Image",
+    imageUrl: "Image link (URL)",
+    addImageUrl: "Add image",
+    checkingImage: "Checking...",
+    imageUrlRequired: "Please paste the image link.",
+    imageUrlInvalid:
+      "Please enter a valid image link that starts with http:// or https://",
+    imageUrlLoadError:
+      "Could not load an image from this link. Check the link and try again.",
     language: "Language",
     selectLanguage: "Select Language",
     showPassword: "Show password",
@@ -70,6 +78,14 @@ export const translations = {
     hideDescription: "Hide description",
     addFiles: "Add files",
     addVideo: "Add videos",
+    videoUrl: "Video link (URL)",
+    videoDescription: "Video description (optional)",
+    videoDescriptionPlaceholder: "Write a short description of this video",
+    addVideoUrl: "Add video",
+    videoUrlRequired: "Please paste the video link.",
+    videoUrlInvalid:
+      "Please enter a valid video link that starts with http:// or https://",
+    openVideoLink: "Open video link",
     uploading: "Uploading...",
     deleteFile: "Delete",
     noAssets: "No items uploaded yet",
@@ -109,6 +125,20 @@ export const translations = {
     confirmPasswordChangeAction: "Yes, confirm",
     passwordChangedSuccess: "Password changed successfully",
     passwordChangeError: "Could not change the password. Please try again.",
+    assignedOn: "Assigned on",
+    addedOn: "Added on",
+    aiQuizTitle: "Quiz by AI",
+    aiQuizHint:
+      "Set only the number of questions, the time in minutes and the total mark. The AI generates the quiz for students only; nothing is generated here.",
+    aiQuizQuestions: "Number of questions",
+    aiQuizMinutes: "Time (minutes)",
+    aiQuizTotalMark: "Total mark",
+    aiQuizQuestionsUnit: "questions",
+    aiQuizMinutesUnit: "min",
+    aiQuizBothRequired:
+      "Enter the number of questions, the time in minutes and the total mark, or leave all three empty.",
+    aiQuizInvalid:
+      "Please enter whole numbers within the allowed range for the questions, time and total mark.",
   },
   ar: {
     appName: "منصة المدرس",
@@ -167,6 +197,14 @@ export const translations = {
     coverImage: "صورة غلاف الكورس",
     coverHint: "انقر لرفع صورة الغلاف (JPG, PNG)",
     changeImage: "تغيير الصورة",
+    imageUrl: "رابط الصورة (URL)",
+    addImageUrl: "إضافة الصورة",
+    checkingImage: "جارٍ التحقق...",
+    imageUrlRequired: "يرجى لصق رابط الصورة.",
+    imageUrlInvalid:
+      "يرجى إدخال رابط صورة صحيح يبدأ بـ http:// أو https://",
+    imageUrlLoadError:
+      "تعذر تحميل صورة من هذا الرابط. تأكد من الرابط وحاول مرة أخرى.",
     language: "اللغة",
     selectLanguage: "اختر اللغة",
     showPassword: "إظهار كلمة المرور",
@@ -181,6 +219,14 @@ export const translations = {
     hideDescription: "إخفاء الوصف",
     addFiles: "إضافة ملفات",
     addVideo: "إضافة فيديوهات",
+    videoUrl: "رابط الفيديو (URL)",
+    videoDescription: "وصف الفيديو (اختياري)",
+    videoDescriptionPlaceholder: "اكتب وصفاً مختصراً لهذا الفيديو",
+    addVideoUrl: "إضافة الفيديو",
+    videoUrlRequired: "يرجى لصق رابط الفيديو.",
+    videoUrlInvalid:
+      "يرجى إدخال رابط فيديو صحيح يبدأ بـ http:// أو https://",
+    openVideoLink: "فتح رابط الفيديو",
     uploading: "جارٍ الرفع...",
     deleteFile: "حذف",
     noAssets: "لا توجد عناصر مرفوعة حالياً",
@@ -217,5 +263,19 @@ export const translations = {
     confirmPasswordChangeAction: "نعم، تأكيد",
     passwordChangedSuccess: "تم تغيير كلمة المرور بنجاح",
     passwordChangeError: "تعذر تغيير كلمة المرور. حاول مرة أخرى.",
+    assignedOn: "تاريخ الإسناد",
+    addedOn: "تاريخ الإضافة",
+    aiQuizTitle: "اختبار بالذكاء الاصطناعي (Quiz by AI)",
+    aiQuizHint:
+      "حدد فقط عدد الأسئلة والزمن بالدقائق والعلامة الكلية. سيقوم الذكاء الاصطناعي بتوليد الاختبار للطلاب فقط، ولن يتم توليد أي شيء هنا.",
+    aiQuizQuestions: "عدد الأسئلة",
+    aiQuizMinutes: "الزمن (بالدقائق)",
+    aiQuizTotalMark: "العلامة الكلية",
+    aiQuizQuestionsUnit: "سؤال",
+    aiQuizMinutesUnit: "دقيقة",
+    aiQuizBothRequired:
+      "أدخل عدد الأسئلة والزمن بالدقائق والعلامة الكلية معاً، أو اترك الحقول الثلاثة فارغة.",
+    aiQuizInvalid:
+      "يرجى إدخال أرقام صحيحة ضمن الحدود المسموحة لعدد الأسئلة والزمن والعلامة الكلية.",
   },
 };

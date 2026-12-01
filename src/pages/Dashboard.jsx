@@ -4,14 +4,18 @@ import { useLanguage } from "../context/LanguageContext";
 import usePageTitle from "../hooks/usePageTitle";
 import { getCourses, loadCourses } from "../utils/storage";
 import { IconCourses, IconSearch } from "../components/Icons";
+import { formatDate, getAssignedDate } from "../utils/format";
 
 export default function Dashboard() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const assignedLabel = (course) => formatDate(getAssignedDate(course), lang);
   usePageTitle(t("dashboard"));
+
   const [courses, setCourses] = useState(getCourses);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [syncError, setSyncError] = useState("");
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     const onSyncError = (event) =>
@@ -23,26 +27,34 @@ export default function Dashboard() {
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setLoadError("");
+
     loadCourses()
       .then((items) => {
-        if (active) setCourses(items);
+        if (active && Array.isArray(items)) {
+          setCourses(items);
+        }
       })
       .catch((error) => {
-        if (active) setLoadError(error.message);
+        if (active) {
+          setLoadError(error?.message || "Failed to load courses.");
+        }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       });
+
     return () => {
       active = false;
     };
   }, []);
-  const [query, setQuery] = useState("");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q
-      ? courses.filter((c) => c.name.toLowerCase().includes(q))
+      ? courses.filter((c) => (c?.name || "").toLowerCase().includes(q))
       : courses;
   }, [courses, query]);
 
@@ -102,6 +114,7 @@ export default function Dashboard() {
           {syncError}
         </p>
       )}
+
       {loading && courses.length === 0 ? (
         <div className="panel empty-panel">
           <p className="empty-text">Loading courses...</p>
@@ -116,17 +129,26 @@ export default function Dashboard() {
         <div className="cards-grid">
           {filtered.map((c) => (
             <article key={c.id} className="course-card">
-              <div className="course-card-image-wrapper">
-                <img
-                  src={c.image}
-                  alt={c.name}
-                  className="course-card-image"
-                  loading="lazy"
-                />
-              </div>
+              {c.image && (
+                <div className="course-card-image-wrapper">
+                  <img
+                    src={c.image}
+                    alt={c.name}
+                    className="course-card-image"
+                    loading="lazy"
+                  />
+                </div>
+              )}
               <div className="course-card-body">
                 <h3 className="course-card-name">{c.name}</h3>
-                <p className="course-card-desc">{c.description}</p>
+                {c.description && (
+                  <p className="course-card-desc">{c.description}</p>
+                )}
+                {assignedLabel(c) && (
+                  <p className="course-card-date">
+                    {t("assignedOn")}: {assignedLabel(c)}
+                  </p>
+                )}
                 <Link
                   to={`/courses/${c.id}`}
                   className="btn btn--soft btn--block"

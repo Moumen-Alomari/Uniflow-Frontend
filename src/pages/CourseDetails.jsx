@@ -2,10 +2,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useLanguage } from "../context/LanguageContext";
 import usePageTitle from "../hooks/usePageTitle";
-import { getCourses, loadCourses, saveCourses } from "../utils/storage";
+import {
+  getCourses,
+  loadCourses,
+  loadCourseChapters,
+  saveCourses,
+} from "../utils/storage";
+import { apiRequest, isApiConfigured, getAuthToken } from "../services/api";
 import Modal from "../components/Modal";
 import { saveMedia, getMedia, deleteMedia } from "../utils/mediaStorage";
-import { isApiConfigured, getAuthToken } from "../services/api";
+import AiQuizFields, {
+  AiQuizSummary,
+  EMPTY_AI_QUIZ,
+  normalizeAiQuiz,
+  toDraft,
+  validateAiQuiz,
+} from "../components/AiQuizFields";
+import { formatDate } from "../utils/format";
+import ImageUrlField from "../components/ImageUrl";
+import { VideoPlayer, VideoDescription, VideoUrlForm } from "../components/VideoUrl";
 import {
   IconArrowLeft,
   IconUsers,
@@ -24,6 +39,7 @@ function AssetPanel({
   uploadLabel,
   uploadingLabel,
   onAdd,
+  onAddVideo,
   onDelete,
   deleteLabel,
   hideEdit = false,
@@ -38,6 +54,7 @@ function AssetPanel({
     controlledEditable === undefined ? localEditing : controlledEditable;
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef(null);
+  const urlMode = isVideo && typeof onAddVideo === "function";
 
   useEffect(() => {
     let cancelled = false;
@@ -96,7 +113,7 @@ function AssetPanel({
               {editable ? tEditLabel : editLabel}
             </button>
           )}
-          {editable && (
+          {editable && !urlMode && (
             <>
               <input
                 ref={fileInputRef}
@@ -121,6 +138,10 @@ function AssetPanel({
         </div>
       </div>
 
+      {editable && urlMode && (
+        <VideoUrlForm onAdd={(item) => item && onAddVideo(item)} />
+      )}
+
       {items.length ? (
         <ul className="file-list">
           {items.map((item, index) => {
@@ -133,7 +154,12 @@ function AssetPanel({
             return (
               <li key={key} className="asset-item asset-item--managed">
                 <Icon size={18} />
-                {isVideo && url ? (
+                {isVideo && !isLegacy && item?.url ? (
+                  <div className="asset-media-content">
+                    <VideoPlayer item={item} />
+                    <VideoDescription item={item} />
+                  </div>
+                ) : isVideo && url ? (
                   <div className="asset-media-content">
                     <span className="asset-file-name">{name}</span>
                     <video
@@ -195,14 +221,16 @@ function AssetPanel({
 
 export default function CourseDetails() {
   const { id } = useParams();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const navigate = useNavigate();
 
   const [course, setCourse] = useState(
-    () => getCourses().find((c) => c.id === id) || null,
+    () => getCourses().find((c) => String(c.id) === String(id)) || null,
   );
   const [draft, setDraft] = useState(course?.description || "");
-  const [courseImageDraft, setCourseImageDraft] = useState(course?.image || "");
+  const [courseImageDraft, setCourseImageDraft] = useState(
+    course?.image_url || course?.image || "",
+  );
   const [isCourseEditing, setIsCourseEditing] = useState(false);
   const [mediaError, setMediaError] = useState("");
   const [editingChapterId, setEditingChapterId] = useState(null);
@@ -215,6 +243,13 @@ export default function CourseDetails() {
   const [newChapterVideos, setNewChapterVideos] = useState([]);
   const [newChapterFiles, setNewChapterFiles] = useState([]);
   const [newChapterFileUrls, setNewChapterFileUrls] = useState({});
+  const [newChapterAiQuiz, setNewChapterAiQuiz] = useState(EMPTY_AI_QUIZ);
+  const [aiQuizDraft, setAiQuizDraft] = useState(EMPTY_AI_QUIZ);
+
+  const resolveCourseId = useCallback(
+    () => String(course?.id ?? id ?? "").trim(),
+    [course?.id, id],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -248,10 +283,14 @@ export default function CourseDetails() {
     let active = true;
     loadCourses()
       .then((items) => {
-        if (active)
-          setCourse(
-            items.find((item) => String(item.id) === String(id)) || null,
-          );
+        if (!active) return;
+        const found =
+          items.find((item) => String(item.id) === String(id)) || null;
+        setCourse(found);
+        if (found && !isCourseEditing) {
+          setDraft(found.description || "");
+          setCourseImageDraft(found.image_url || found.image || "");
+        }
       })
       .catch((error) => {
         if (active) setMediaError(error.message);
@@ -259,18 +298,46 @@ export default function CourseDetails() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, isCourseEditing]);
+
+  useEffect(() => {
+    const resolvedCourseId = resolveCourseId();
+    if (!resolvedCourseId || !isApiConfigured || !getAuthToken()) return;
+
+    let active = true;
+    loadCourseChapters(resolvedCourseId)
+      .then((chaptersList) => {
+        if (!active || !chaptersList.length) return;
+        setCourse((prev) => {
+          if (!prev) return prev;
+          const updated = { ...prev, chapters: chaptersList };
+          const allCourses = getCourses().map((item) =>
+            String(item.id) === String(resolvedCourseId) ? updated : item,
+          );
+          localStorage.setItem("teacher_courses", JSON.stringify(allCourses));
+          return updated;
+        });
+      })
+      .catch((err) => {
+        console.warn("Chapters load warning:", err?.message || err);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [resolveCourseId]);
 
   usePageTitle(course ? course.name : t("courseDetails"));
 
-  const goBack = () => navigate("/dashboard");
+  const goBack = useCallback(() => navigate("/dashboard"), [navigate]);
 
   const updateCourse = (updater) => {
-    if (!course) return;
-    const updated = updater(course);
+    const activeCourseId = resolveCourseId();
+    if (!course || !activeCourseId) return;
+    const updated = updater({ ...course, id: course.id ?? activeCourseId });
     const allCourses = getCourses();
     const courseIndex = allCourses.findIndex(
-      (item) => String(item.id) === String(course.id),
+      (item) => String(item.id) === String(activeCourseId),
     );
     if (courseIndex >= 0) {
       allCourses[courseIndex] = updated;
@@ -284,11 +351,21 @@ export default function CourseDetails() {
     setEditingChapterId(chapter.id);
     setChapterNameDraft(chapter.name || "");
     setChapterDescriptionDraft(chapter.description || "");
+    setAiQuizDraft(toDraft(chapter.aiQuiz));
   };
 
   const saveChapterDetails = () => {
+    if (!resolveCourseId()) {
+      setMediaError("معرف المادة غير متوفر.");
+      return;
+    }
     if (!chapterNameDraft.trim()) {
       window.alert(t("chapterNameRequired"));
+      return;
+    }
+    const quizError = validateAiQuiz(aiQuizDraft);
+    if (quizError) {
+      window.alert(t(quizError));
       return;
     }
     updateCourse((current) => ({
@@ -298,7 +375,9 @@ export default function CourseDetails() {
           ? {
               ...chapter,
               name: chapterNameDraft.trim(),
+              title: chapterNameDraft.trim(),
               description: chapterDescriptionDraft.trim(),
+              aiQuiz: normalizeAiQuiz(aiQuizDraft),
             }
           : chapter,
       ),
@@ -308,11 +387,16 @@ export default function CourseDetails() {
   };
 
   const addChapter = () => {
+    if (!resolveCourseId()) {
+      setMediaError("معرف المادة غير متوفر لإضافة فصل.");
+      return;
+    }
     setNewChapterName("");
     setNewChapterDescription("");
     setNewChapterVideos([]);
     setNewChapterFiles([]);
     setNewChapterFileUrls({});
+    setNewChapterAiQuiz(EMPTY_AI_QUIZ);
     setMediaError("");
     setAddChapterOpen(true);
   };
@@ -333,16 +417,30 @@ export default function CourseDetails() {
   };
 
   const saveNewChapter = () => {
+    const activeCourseId = resolveCourseId();
+    if (!activeCourseId) {
+      setMediaError("معرف المادة غير متوفر لحفظ الفصل.");
+      return;
+    }
     if (!newChapterName.trim()) {
       window.alert(t("chapterNameRequired"));
       return;
     }
+    const quizError = validateAiQuiz(newChapterAiQuiz);
+    if (quizError) {
+      window.alert(t(quizError));
+      return;
+    }
     const newChapter = {
       id: `chapter_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      courseId: activeCourseId,
       name: newChapterName.trim(),
+      title: newChapterName.trim(),
       description: newChapterDescription.trim(),
+      createdAt: new Date().toISOString(),
       videos: newChapterVideos,
       files: newChapterFiles,
+      aiQuiz: normalizeAiQuiz(newChapterAiQuiz),
     };
     updateCourse((current) => ({
       ...current,
@@ -353,6 +451,10 @@ export default function CourseDetails() {
   };
 
   const addAssetsToChapter = async (chapterId, kind, files) => {
+    if (!resolveCourseId() || !chapterId) {
+      setMediaError("معرف المادة أو الفصل غير متوفر.");
+      return;
+    }
     setMediaError("");
     try {
       const savedItems = await Promise.all(
@@ -372,7 +474,20 @@ export default function CourseDetails() {
     }
   };
 
+  const addVideoToChapter = (chapterId, video) => {
+    if (!video || !resolveCourseId() || !chapterId) return;
+    updateCourse((current) => ({
+      ...current,
+      chapters: (current.chapters || []).map((chapter) =>
+        chapter.id === chapterId
+          ? { ...chapter, videos: [...(chapter.videos || []), video] }
+          : chapter,
+      ),
+    }));
+  };
+
   const removeChapterAsset = async (chapterId, kind, item) => {
+    if (!resolveCourseId() || !chapterId) return;
     try {
       if (typeof item !== "string" && item?.storageKey)
         await deleteMedia(item.storageKey);
@@ -415,19 +530,25 @@ export default function CourseDetails() {
   }
 
   const saveAllChanges = () => {
-    // Media additions and deletions are persisted as they happen. Save the latest
-    // course record again here so the description and current media lists stay together.
+    const activeCourseId = resolveCourseId();
+    if (!activeCourseId) return;
     const latestCourse =
-      getCourses().find((item) => item.id === course.id) || course;
+      getCourses().find((item) => String(item.id) === String(activeCourseId)) ||
+      course;
+    const cleanImage = (courseImageDraft || "").trim();
     const updated = {
       ...latestCourse,
+      id: activeCourseId,
       description: draft,
-      image: courseImageDraft,
+      image: cleanImage,
+      image_url: cleanImage,
       videos: latestCourse.videos || [],
       files: latestCourse.files || [],
     };
     saveCourses(
-      getCourses().map((item) => (item.id === course.id ? updated : item)),
+      getCourses().map((item) =>
+        String(item.id) === String(activeCourseId) ? updated : item,
+      ),
     );
     setCourse(updated);
     setIsCourseEditing(false);
@@ -441,10 +562,10 @@ export default function CourseDetails() {
       </button>
 
       <div className="panel">
-        {course.image && (
+        {(course.image_url || course.image) && (
           <div className="course-details-image-wrapper">
             <img
-              src={course.image}
+              src={course.image_url || course.image}
               alt={course.name}
               className="course-details-image"
             />
@@ -459,7 +580,7 @@ export default function CourseDetails() {
                 type="button"
                 className="btn btn--soft"
                 onClick={() => {
-                  setCourseImageDraft(course.image || "");
+                  setCourseImageDraft(course.image_url || course.image || "");
                   setDraft(course.description || "");
                   setEditingChapterId(null);
                   setIsCourseEditing(true);
@@ -480,7 +601,7 @@ export default function CourseDetails() {
                   type="button"
                   className="btn btn--soft"
                   onClick={() => {
-                    setCourseImageDraft(course.image || "");
+                    setCourseImageDraft(course.image_url || course.image || "");
                     setDraft(course.description || "");
                     setIsCourseEditing(false);
                   }}
@@ -500,54 +621,11 @@ export default function CourseDetails() {
         {isCourseEditing && (
           <div className="course-inline-editor">
             <div className="form-field">
-              <label className="form-label" htmlFor="courseCoverEdit">
-                {t("coverImage")}
-              </label>
-              {courseImageDraft ? (
-                <div className="image-preview-container">
-                  <img
-                    src={courseImageDraft}
-                    alt={course.name}
-                    className="image-preview"
-                  />
-                  <label
-                    className="btn btn--soft btn--sm"
-                    htmlFor="courseCoverEdit"
-                  >
-                    {t("changeImage")}
-                  </label>
-                </div>
-              ) : (
-                <label className="file-drop" htmlFor="courseCoverEdit">
-                  {t("coverHint")}
-                </label>
-              )}
-              <input
-                id="courseCoverEdit"
-                type="file"
-                accept="image/*"
-                className="file-input"
-                onChange={async (event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (!file) return;
-                  if (isApiConfigured && getAuthToken()) {
-                    try {
-                      const uploaded = await saveMedia(file);
-                      if (!uploaded.url)
-                        throw new Error(
-                          "The media upload response must include a public or signed URL for cover images.",
-                        );
-                      setCourseImageDraft(uploaded.url);
-                    } catch (error) {
-                      setMediaError(error.message);
-                    }
-                    return;
-                  }
-                  const reader = new FileReader();
-                  reader.onload = () => setCourseImageDraft(reader.result);
-                  reader.readAsDataURL(file);
-                }}
+              <span className="form-label">{t("coverImage")}</span>
+              <ImageUrlField
+                value={courseImageDraft}
+                onChange={setCourseImageDraft}
+                alt={course.name}
               />
             </div>
             <div className="form-field">
@@ -610,6 +688,7 @@ export default function CourseDetails() {
                 onClick={() => {
                   setSelectedChapterId(chapter.id);
                   setEditingChapterId(null);
+                  setMediaError("");
                 }}
               >
                 <span className="chapter-select-number">{index + 1}.</span>
@@ -618,6 +697,11 @@ export default function CourseDetails() {
                   <small>
                     {chapter.description || t("noChapterDescription")}
                   </small>
+                  {chapter.createdAt && (
+                    <span className="chapter-date">
+                      {t("addedOn")}: {formatDate(chapter.createdAt, lang)}
+                    </span>
+                  )}
                 </span>
                 <span className="chapter-select-arrow">
                   {t("openChapter")} →
@@ -628,20 +712,51 @@ export default function CourseDetails() {
         ) : (
           (() => {
             const activeChapter = (course.chapters || []).find(
-              (chapter) => chapter.id === selectedChapterId,
+              (chapter) => String(chapter.id) === String(selectedChapterId),
             );
             if (!activeChapter) return null;
             const isEditing = editingChapterId === activeChapter.id;
-            const deleteActiveChapter = () => {
+            const deleteActiveChapter = async () => {
+              const activeCourseId = resolveCourseId();
+              const chapterId = activeChapter?.id;
+              if (!activeCourseId || !chapterId) return;
               if (!window.confirm(t("deleteChapterConfirm"))) return;
-              updateCourse((current) => ({
-                ...current,
-                chapters: (current.chapters || []).filter(
-                  (chapter) => chapter.id !== activeChapter.id,
-                ),
-              }));
-              setSelectedChapterId(null);
-              setEditingChapterId(null);
+
+              const isLocalOnly = String(chapterId).startsWith("chapter_");
+              setMediaError("");
+
+              try {
+                if (!isLocalOnly && isApiConfigured && getAuthToken()) {
+                  await apiRequest(
+                    `/chapters/${encodeURIComponent(chapterId)}`,
+                    { method: "DELETE" },
+                  );
+                }
+
+                const updatedChapters = (course.chapters || []).filter(
+                  (chapter) => String(chapter.id) !== String(chapterId),
+                );
+                const updatedCourse = { ...course, chapters: updatedChapters };
+
+                const allCourses = getCourses().map((item) =>
+                  String(item.id) === String(activeCourseId)
+                    ? updatedCourse
+                    : item,
+                );
+                localStorage.setItem(
+                  "teacher_courses",
+                  JSON.stringify(allCourses),
+                );
+
+                setCourse(updatedCourse);
+                setSelectedChapterId(null);
+                setEditingChapterId(null);
+              } catch (error) {
+                console.error("Delete chapter failed:", error);
+                setMediaError(
+                  error.message || "فشل حذف الشابتر من السيرفر.",
+                );
+              }
             };
             return (
               <div className="chapter-open-view">
@@ -726,6 +841,9 @@ export default function CourseDetails() {
                         onAdd={(files) =>
                           addAssetsToChapter(activeChapter.id, "videos", files)
                         }
+                        onAddVideo={(video) =>
+                          addVideoToChapter(activeChapter.id, video)
+                        }
                         onDelete={(item) =>
                           removeChapterAsset(activeChapter.id, "videos", item)
                         }
@@ -753,10 +871,20 @@ export default function CourseDetails() {
                         editLabel={t("edit")}
                         tEditLabel={t("done")}
                       />
+                      <AiQuizFields
+                        value={aiQuizDraft}
+                        onChange={setAiQuizDraft}
+                      />
                     </div>
                   ) : (
                     <>
                       <h2 className="page-title">{activeChapter.name}</h2>
+                      {activeChapter.createdAt && (
+                        <span className="chapter-date">
+                          {t("addedOn")}:{" "}
+                          {formatDate(activeChapter.createdAt, lang)}
+                        </span>
+                      )}
                       <div className="about-chapter-description">
                         <h3 className="form-label">
                           {t("chapterDescription")}
@@ -791,6 +919,7 @@ export default function CourseDetails() {
                         onAdd={() => {}}
                         onDelete={() => {}}
                       />
+                      <AiQuizSummary quiz={activeChapter.aiQuiz} />
                     </>
                   )}
                 </div>
@@ -849,7 +978,7 @@ export default function CourseDetails() {
       )}
 
       {addChapterOpen && (
-        <div className="chapter-editor-backdrop">
+        <Modal open={addChapterOpen} onClose={() => setAddChapterOpen(false)}>
           <div className="panel chapter-editor">
             <div className="panel-header">
               <h2 className="panel-title">{t("addChapter")}</h2>
@@ -882,25 +1011,22 @@ export default function CourseDetails() {
             </div>
             <div className="form-field">
               <span className="form-label">{t("videos")}</span>
-              <label className="file-drop">
-                <IconVideo size={24} />
-                <span>{t("addVideo")}</span>
-                <input
-                  type="file"
-                  accept="video/*"
-                  multiple
-                  className="file-input"
-                  onChange={(event) => uploadNewChapterAssets(event, "videos")}
-                />
-              </label>
+              <VideoUrlForm
+                onAdd={(video) =>
+                  video && setNewChapterVideos((old) => [...old, video])
+                }
+              />
               {newChapterVideos.map((item) => (
                 <div className="chapter-asset" key={item.id}>
-                  <span>{item.name}</span>
+                  <div className="chapter-asset-main">
+                    <span>{item.name}</span>
+                    <VideoDescription item={item} />
+                  </div>
                   <button
                     type="button"
                     className="btn btn--danger btn--sm"
                     onClick={async () => {
-                      await deleteMedia(item.storageKey);
+                      if (item.storageKey) await deleteMedia(item.storageKey);
                       setNewChapterVideos((old) =>
                         old.filter((entry) => entry.id !== item.id),
                       );
@@ -913,31 +1039,33 @@ export default function CourseDetails() {
             </div>
             <div className="form-field">
               <span className="form-label">{t("files")}</span>
-              <label className="file-drop">
-                <IconFile size={24} />
-                <span>{t("addFiles")}</span>
-                <input
-                  type="file"
-                  multiple
-                  className="file-input"
-                  onChange={(event) => uploadNewChapterAssets(event, "files")}
-                />
-              </label>
+              <input
+                type="file"
+                accept="*/*"
+                multiple
+                className="form-input"
+                onChange={(event) => uploadNewChapterAssets(event, "files")}
+              />
               {newChapterFiles.map((item) => (
                 <div className="chapter-asset" key={item.id}>
-                  <a
-                    className="asset-file-link"
-                    href={newChapterFileUrls[item.id] || undefined}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {item.name}
-                  </a>
+                  <div className="chapter-asset-main">
+                    {newChapterFileUrls[item.id] ? (
+                      <a
+                        href={newChapterFileUrls[item.id]}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {item.name}
+                      </a>
+                    ) : (
+                      <span>{item.name}</span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     className="btn btn--danger btn--sm"
                     onClick={async () => {
-                      await deleteMedia(item.storageKey);
+                      if (item.storageKey) await deleteMedia(item.storageKey);
                       setNewChapterFiles((old) =>
                         old.filter((entry) => entry.id !== item.id),
                       );
@@ -948,14 +1076,17 @@ export default function CourseDetails() {
                 </div>
               ))}
             </div>
-            {mediaError && <p className="error-text">{mediaError}</p>}
-            <div className="form-actions">
+            <AiQuizFields
+              value={newChapterAiQuiz}
+              onChange={setNewChapterAiQuiz}
+            />
+            <div className="btn-row">
               <button
                 type="button"
                 className="btn btn--primary"
                 onClick={saveNewChapter}
               >
-                {t("confirm")}
+                {t("saveChanges")}
               </button>
               <button
                 type="button"
@@ -966,7 +1097,7 @@ export default function CourseDetails() {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

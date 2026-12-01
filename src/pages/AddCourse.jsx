@@ -5,14 +5,25 @@ import usePageTitle from "../hooks/usePageTitle";
 import { getCourses, saveCourses } from "../utils/storage";
 import { DEFAULT_COVER } from "../data/courses";
 import { saveMedia, getMedia, deleteMedia } from "../utils/mediaStorage";
-import { isApiConfigured, getAuthToken } from "../services/api";
-import { IconUpload, IconVideo, IconFile } from "../components/Icons";
+import { IconVideo, IconFile } from "../components/Icons";
+import AiQuizFields, {
+  AiQuizSummary,
+  EMPTY_AI_QUIZ,
+  normalizeAiQuiz,
+  toDraft,
+  validateAiQuiz,
+} from "../components/AiQuizFields";
+import { formatDate } from "../utils/format";
+import ImageUrlField from "../components/ImageUrl";
+import { VideoPlayer, VideoDescription, VideoUrlForm } from "../components/VideoUrl";
 
 const id = () =>
   `chapter_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 function AssetPreview({ item, video, onDelete, t }) {
   const [url, setUrl] = useState("");
   useEffect(() => {
+    // Videos added by link have no stored file.
+    if (!item.storageKey) return undefined;
     let live = true,
       created = "";
     getMedia(item.storageKey)
@@ -31,7 +42,12 @@ function AssetPreview({ item, video, onDelete, t }) {
   return (
     <li className="chapter-asset">
       <div className="chapter-asset-main">
-        {video ? (
+        {video && item.url ? (
+          <>
+            <VideoPlayer item={item} />
+            <VideoDescription item={item} />
+          </>
+        ) : video ? (
           <>
             <strong>{item.name}</strong>
             {url && (
@@ -67,11 +83,12 @@ function AssetPreview({ item, video, onDelete, t }) {
   );
 }
 export default function AddCourse() {
-  const { t, language } = useLanguage(),
+  const { t, language, lang } = useLanguage(),
     navigate = useNavigate(),
     ar = language === "ar";
   usePageTitle(t("newCoursePage"));
   const tr = (en, arText) => (ar ? arText : en);
+  const dateLang = lang || language;
   const [name, setName] = useState(""),
     [description, setDescription] = useState(""),
     [image, setImage] = useState(""),
@@ -82,32 +99,16 @@ export default function AddCourse() {
     [chDesc, setChDesc] = useState(""),
     [videos, setVideos] = useState([]),
     [files, setFiles] = useState([]),
+    [aiQuizDraft, setAiQuizDraft] = useState(EMPTY_AI_QUIZ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const pickImage = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    if (isApiConfigured && getAuthToken()) {
-      try {
-        const uploaded = await saveMedia(file);
-        if (!uploaded.url) throw new Error("The media upload response must include a public or signed URL for cover images.");
-        setImage(uploaded.url);
-      } catch (uploadError) {
-        setError(uploadError.message || tr("Could not upload the cover image.", "تعذر رفع صورة الغلاف."));
-      }
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => setImage(reader.result);
-    reader.readAsDataURL(file);
-  };
   const newChapter = () => {
     setEditing(null);
     setChName("");
     setChDesc("");
     setVideos([]);
     setFiles([]);
+    setAiQuizDraft(EMPTY_AI_QUIZ);
     setError("");
     setEditor(true);
   };
@@ -117,6 +118,7 @@ export default function AddCourse() {
     setChDesc(c.description || "");
     setVideos(c.videos || []);
     setFiles(c.files || []);
+    setAiQuizDraft(toDraft(c.aiQuiz));
     setError("");
     setEditor(true);
   };
@@ -137,8 +139,11 @@ export default function AddCourse() {
       setBusy(false);
     }
   };
+  const addVideoUrl = (item) => {
+    if (item) setVideos((old) => [...old, item]);
+  };
   const remove = async (kind, item) => {
-    await deleteMedia(item.storageKey);
+    if (item.storageKey) await deleteMedia(item.storageKey);
     kind === "videos"
       ? setVideos((old) => old.filter((x) => x.id !== item.id))
       : setFiles((old) => old.filter((x) => x.id !== item.id));
@@ -149,12 +154,21 @@ export default function AddCourse() {
       setError(tr("Please enter a chapter name.", "يرجى إدخال اسم الشابتر."));
       return;
     }
+    const quizError = validateAiQuiz(aiQuizDraft);
+    if (quizError) {
+      setError(t(quizError));
+      return;
+    }
+    // Keep the original date when an existing chapter is edited.
+    const existing = editing ? chapters.find((item) => item.id === editing) : null;
     const chapter = {
       id: editing || id(),
       name: chName.trim(),
       description: chDesc.trim(),
+      createdAt: existing?.createdAt || new Date().toISOString(),
       videos,
       files,
+      aiQuiz: normalizeAiQuiz(aiQuizDraft),
     };
     setChapters((old) =>
       editing ? old.map((item) => (item.id === editing ? chapter : item)) : [...old, chapter],
@@ -180,7 +194,7 @@ export default function AddCourse() {
   const removeChapter = async (c) => {
     await Promise.all(
       [...c.videos, ...c.files].map((x) =>
-        deleteMedia(x.storageKey).catch(() => {}),
+        x.storageKey ? deleteMedia(x.storageKey).catch(() => {}) : null,
       ),
     );
     setChapters((old) => old.filter((x) => x.id !== c.id));
@@ -192,6 +206,7 @@ export default function AddCourse() {
       name: name.trim(),
       description: description.trim(),
       image: image || DEFAULT_COVER,
+      assignedAt: new Date().toISOString(),
       students: 0,
       rating: 0,
       videos: [],
@@ -210,32 +225,7 @@ export default function AddCourse() {
       <form className="panel form" onSubmit={submit}>
         <div className="form-field">
           <span className="form-label">{t("coverImage")}</span>
-          {image ? (
-            <div className="image-preview-container">
-              <img src={image} alt="Course cover" className="image-preview" />
-              <button
-                type="button"
-                className="btn btn--soft btn--sm"
-                onClick={() => setImage("")}
-              >
-                {t("changeImage")}
-              </button>
-            </div>
-          ) : (
-            <label className="file-drop" htmlFor="imageUpload">
-              <span className="file-drop-icon">
-                <IconUpload size={32} />
-              </span>
-              <span className="file-drop-text">{t("coverHint")}</span>
-              <input
-                id="imageUpload"
-                type="file"
-                accept="image/*"
-                className="file-input"
-                onChange={pickImage}
-              />
-            </label>
-          )}
+          <ImageUrlField value={image} onChange={setImage} />
         </div>
         <div className="form-field">
           <label className="form-label" htmlFor="courseName">
@@ -289,6 +279,11 @@ export default function AddCourse() {
                         {i + 1}. {c.name}
                       </h3>
                       <p className="chapter-description">{c.description}</p>
+                      {c.createdAt && (
+                        <span className="chapter-date">
+                          {t("addedOn")}: {formatDate(c.createdAt, dateLang)}
+                        </span>
+                      )}
                     </div>
                     <div className="btn-row">
                       <button
@@ -317,6 +312,7 @@ export default function AddCourse() {
                       {c.files.length})
                     </strong>
                   </div>
+                  <AiQuizSummary quiz={c.aiQuiz} />
                   {(c.videos.length > 0 || c.files.length > 0) && (
                     <ul className="chapter-assets-list">
                       {c.videos.map((x) => (
@@ -400,20 +396,9 @@ export default function AddCourse() {
             </div>
             <div className="form-field">
               <span className="form-label">
-                {tr("Add Videos", "إضافة فيديوهات")}
+                {tr("Add Videos (by link)", "إضافة فيديوهات (برابط)")}
               </span>
-              <label className="file-drop" htmlFor="chapterVideos">
-                <IconVideo size={24} />
-                <span>{tr("Choose video files", "اختر ملفات الفيديو")}</span>
-                <input
-                  id="chapterVideos"
-                  type="file"
-                  accept="video/*"
-                  multiple
-                  className="file-input"
-                  onChange={(e) => upload(e, "videos")}
-                />
-              </label>
+              <VideoUrlForm onAdd={addVideoUrl} />
               {videos.map((x) => (
                 <AssetPreview
                   key={x.id}
@@ -453,6 +438,7 @@ export default function AddCourse() {
                 />
               ))}
             </div>
+            <AiQuizFields value={aiQuizDraft} onChange={setAiQuizDraft} />
             {error && <p className="error-text">{error}</p>}
             <div className="form-actions">
               <button

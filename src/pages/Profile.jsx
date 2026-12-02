@@ -4,7 +4,7 @@ import { useLanguage } from "../context/LanguageContext";
 import usePageTitle from "../hooks/usePageTitle";
 import Avatar from "../components/Avatar";
 import { saveMedia, deleteMedia } from "../utils/mediaStorage";
-import { changePassword } from "../services/authService";
+import { changePassword, updateProfile } from "../services/authService"; // ✅ استيراد الدالة
 import { IconEye, IconEyeOff } from "../components/Icons";
 
 export default function Profile() {
@@ -16,8 +16,12 @@ export default function Profile() {
     name: user?.name || "",
     email: user?.email || "",
     phone: user?.phone || "",
-    image: user?.image || "",
+    image: user?.image || "", // للعرض فقط
   });
+  
+  // ✅ حالة جديدة لحفظ ملف الصورة الفعلي
+  const [imageFile, setImageFile] = useState(null); 
+  const [isSaving, setIsSaving] = useState(false);
   const [cv, setCv] = useState(user?.cv || null);
   const [cvBusy, setCvBusy] = useState(false);
   const [cvError, setCvError] = useState("");
@@ -81,12 +85,18 @@ export default function Profile() {
   const handleImage = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    
+    // ✅ حفظ الملف الفعلي للسيرفر
+    setImageFile(file); 
+    
+    // عرض الصورة مؤقتاً في الواجهة
     const reader = new FileReader();
     reader.onload = () => setForm((f) => ({ ...f, image: reader.result }));
     reader.readAsDataURL(file);
   };
 
   const handleCv = async (e) => {
+    // ... (اترك هذا الجزء كما هو، فهو يعمل بشكل منفصل)
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
@@ -119,10 +129,21 @@ export default function Profile() {
     updateUser({ cv: null });
   };
 
-  const handleSubmit = (e) => {
+  // ✅ ربط زر الحفظ بالسيرفر
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    updateUser(form);
-    window.alert(t("profileUpdated"));
+    setIsSaving(true);
+    try {
+      const updatedData = await updateProfile(form, imageFile);
+      updateUser({ ...user, ...updatedData }); // تحديث الواجهة
+      setImageFile(null); // تفريغ الملف بعد الحفظ
+      window.alert(t("profileUpdated"));
+    } catch (error) {
+      console.error(error);
+      window.alert(error.message || "حدث خطأ أثناء التحديث");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -179,6 +200,8 @@ export default function Profile() {
             onChange={setField("email")}
           />
         </div>
+        
+        {/* ... قسم الـ CV ... */}
         <div className="form-field">
           <label className="form-label" htmlFor="doctorCv">
             {t("doctorCv")}
@@ -224,17 +247,19 @@ export default function Profile() {
           )}
         </div>
         <div className="form-actions">
-          <button type="submit" className="btn btn--primary">
-            {t("saveChanges")}
+          <button type="submit" className="btn btn--primary" disabled={isSaving}>
+            {isSaving ? t("saving") : t("saveChanges")}
           </button>
         </div>
       </form>
 
+      {/* ... قسم كلمة المرور ... */}
       <form
         className="panel form profile-password-panel"
         onSubmit={submitPasswordChange}
         noValidate
       >
+        {/* ... الكود كما هو ... */}
         <div className="profile-password-heading">
           <h2 className="panel-title">{t("changePassword")}</h2>
         </div>
@@ -261,15 +286,9 @@ export default function Profile() {
                 type="button"
                 className="password-toggle"
                 onClick={() => setShowPasswords((visible) => !visible)}
-                aria-label={
-                  showPasswords ? t("hidePassword") : t("showPassword")
-                }
+                aria-label={showPasswords ? t("hidePassword") : t("showPassword")}
               >
-                {showPasswords ? (
-                  <IconEyeOff size={18} />
-                ) : (
-                  <IconEye size={18} />
-                )}
+                {showPasswords ? <IconEyeOff size={18} /> : <IconEye size={18} />}
               </button>
             </div>
           </div>

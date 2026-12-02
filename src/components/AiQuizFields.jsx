@@ -1,7 +1,11 @@
 import { useLanguage } from "../context/LanguageContext";
 
-// Change these two numbers to widen or narrow what the teacher may enter.
-export const AI_QUIZ_LIMITS = { maxQuestions: 50, maxMinutes: 180, maxTotalMark: 1000 };
+// Change these numbers to widen or narrow what the teacher may enter.
+export const AI_QUIZ_LIMITS = {
+  maxQuestions: 40,
+  maxMinutes: 90,
+  maxTotalMark: 30,
+};
 
 // Form state is kept as strings (that is what <input> gives us).
 export const EMPTY_AI_QUIZ = {
@@ -54,7 +58,7 @@ export function normalizeAiQuiz(draft) {
   };
 }
 
-// The two inputs shown to the teacher.
+// The inputs shown to the teacher.
 export default function AiQuizFields({ value, onChange }) {
   const { t } = useLanguage();
   const quiz = value || EMPTY_AI_QUIZ;
@@ -92,7 +96,7 @@ export default function AiQuizFields({ value, onChange }) {
             max={AI_QUIZ_LIMITS.maxMinutes}
             step="1"
             className="form-input"
-            placeholder={`1 - ${AI_QUIZ_LIMITS.maxMinutes}`}
+            placeholder={`${AI_QUIZ_LIMITS.maxMinutes}`}
             value={quiz.durationMinutes}
             onChange={setField("durationMinutes")}
           />
@@ -106,7 +110,7 @@ export default function AiQuizFields({ value, onChange }) {
             max={AI_QUIZ_LIMITS.maxTotalMark}
             step="1"
             className="form-input"
-            placeholder={`1 - ${AI_QUIZ_LIMITS.maxTotalMark}`}
+            placeholder={`${AI_QUIZ_LIMITS.maxTotalMark}`}
             value={quiz.totalMark}
             onChange={setField("totalMark")}
           />

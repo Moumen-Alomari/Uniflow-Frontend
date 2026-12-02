@@ -1,149 +1,126 @@
 import { useState } from "react";
 import { useLanguage } from "../context/LanguageContext";
 
-// A video is now stored as a link instead of an uploaded file:
-//   { id, type: "url", url, name, description }
-// Older videos that were uploaded as files (they have a `storageKey`) still work.
-
-const YOUTUBE_ID = /^[\w-]{11}$/;
-const VIMEO_ID = /^\d+$/;
-
-// Turns a pasted link into something we can play.
-// Returns { ok: false } for anything that is not a normal http(s) link.
-export function parseVideoUrl(raw) {
-  const value = String(raw ?? "").trim();
-  if (!value) return { ok: false, reason: "empty" };
-
-  let url;
+function extractYouTubeId(url) {
   try {
-    url = new URL(value);
+    const parsed = new URL(url.trim());
+    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+
+    if (host === "youtu.be") {
+      const id = parsed.pathname.split("/").filter(Boolean)[0];
+      return id || null;
+    }
+
+    if (
+      host === "youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "music.youtube.com"
+    ) {
+      if (parsed.pathname === "/watch") {
+        return parsed.searchParams.get("v") || null;
+      }
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      if (parts[0] === "embed" || parts[0] === "shorts" || parts[0] === "live") {
+        return parts[1] || null;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function extractVimeoId(url) {
+  try {
+    const parsed = new URL(url.trim());
+    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "vimeo.com" || host === "player.vimeo.com") {
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      const id = parts[parts.length - 1];
+      if (id && /^\d+\$/.test(id)) return id;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function parseVideoUrl(rawUrl) {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) return { ok: false, reason: "empty" };
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
   } catch {
     return { ok: false, reason: "invalid" };
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     return { ok: false, reason: "invalid" };
   }
 
-  const host = url.hostname.replace(/^www\.|^m\./, "").toLowerCase();
-  const parts = url.pathname.split("/").filter(Boolean);
-
-  // YouTube: watch?v=ID, youtu.be/ID, /embed/ID, /shorts/ID, /live/ID
-  let youtubeId = "";
-  if (host === "youtube.com" || host === "youtube-nocookie.com") {
-    if (parts[0] === "watch") youtubeId = url.searchParams.get("v") || "";
-    else if (["embed", "shorts", "live", "v"].includes(parts[0]))
-      youtubeId = parts[1] || "";
-  } else if (host === "youtu.be") {
-    youtubeId = parts[0] || "";
-  }
-  if (youtubeId) {
-    if (!YOUTUBE_ID.test(youtubeId)) return { ok: false, reason: "invalid" };
+  const ytId = extractYouTubeId(trimmed);
+  if (ytId) {
     return {
       ok: true,
-      kind: "youtube",
-      url: value,
-      embedUrl: `https://www.youtube-nocookie.com/embed/${youtubeId}`,
+      provider: "youtube",
+      embedUrl: `https://www.youtube.com/embed/${encodeURIComponent(ytId)}`,
+      url: trimmed,
     };
   }
 
-  // Vimeo: vimeo.com/ID or vimeo.com/ID/HASH (unlisted videos)
-  if (host === "vimeo.com" || host === "player.vimeo.com") {
-    const idIndex = parts[0] === "video" ? 1 : 0;
-    const vimeoId = parts[idIndex] || "";
-    if (!VIMEO_ID.test(vimeoId)) return { ok: false, reason: "invalid" };
-    const hash = parts[idIndex + 1] || url.searchParams.get("h") || "";
-    const suffix = /^[\w]+$/.test(hash) ? `?h=${hash}` : "";
+  const vimeoId = extractVimeoId(trimmed);
+  if (vimeoId) {
     return {
       ok: true,
-      kind: "vimeo",
-      url: value,
-      embedUrl: `https://player.vimeo.com/video/${vimeoId}${suffix}`,
+      provider: "vimeo",
+      embedUrl: `https://player.vimeo.com/video/${encodeURIComponent(vimeoId)}`,
+      url: trimmed,
     };
   }
 
-  // Any other http(s) link is treated as a direct video file (mp4, webm, ...).
-  return { ok: true, kind: "direct", url: value };
-}
-
-// Builds the object that is saved on the chapter.
-export function createVideoItem(url, description = "") {
-  const parsed = parseVideoUrl(url);
-  if (!parsed.ok) return null;
   return {
-    id: `video_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    type: "url",
-    url: parsed.url,
-    name: parsed.url,
-    description: String(description ?? "").trim(),
+    ok: true,
+    provider: "link",
+    embedUrl: null,
+    url: trimmed,
   };
 }
 
-// Plays a video that was added by link.
-export function VideoPlayer({ item, className = "" }) {
-  const { t } = useLanguage();
-  const parsed = parseVideoUrl(item?.url);
+export function createVideoItem(url, title = "") {
+  const parsed = parseVideoUrl(url);
   if (!parsed.ok) return null;
-
-  if (parsed.kind === "direct") {
-    return (
-      <div className={`video-url-player ${className}`}>
-        <video
-          className="asset-video-preview"
-          src={parsed.url}
-          controls
-          preload="metadata"
-        >
-          {t("openVideoLink")}
-        </video>
-        <a
-          className="asset-file-link"
-          href={parsed.url}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {t("openVideoLink")}
-        </a>
-      </div>
-    );
-  }
-
-  return (
-    <div className={`video-url-player ${className}`}>
-      <div className="video-embed">
-        <iframe
-          src={parsed.embedUrl}
-          title={item.description || item.name || "Video"}
-          loading="lazy"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-          allowFullScreen
-          referrerPolicy="strict-origin-when-cross-origin"
-        />
-      </div>
-      <a
-        className="asset-file-link"
-        href={parsed.url}
-        target="_blank"
-        rel="noreferrer"
-      >
-        {t("openVideoLink")}
-      </a>
-    </div>
-  );
+  const cleanTitle = (title || "").trim() || parsed.url;
+  return {
+    id: `video_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    title: cleanTitle,
+    name: cleanTitle,
+    url: parsed.url,
+  };
 }
 
-// Read-only description under a video (nothing is shown when it is empty).
-export function VideoDescription({ item }) {
-  if (!item?.description) return null;
-  return <p className="video-description">{item.description}</p>;
-}
-
-// The two fields shown to the teacher: video link + optional description.
-// It is not a <form> on purpose, because it is used inside other forms.
-export function VideoUrlForm({ onAdd }) {
+export function VideoUrlForm({
+  onAdd,
+  value,
+  onChange,
+  showAddButton = true,
+}) {
   const { t } = useLanguage();
-  const [url, setUrl] = useState("");
-  const [description, setDescription] = useState("");
+  const [internalUrl, setInternalUrl] = useState("");
   const [error, setError] = useState("");
+
+  const isControlled = typeof onChange === "function";
+  const url = isControlled ? (value?.url ?? "") : internalUrl;
+
+  const updateDraft = (nextUrl) => {
+    if (isControlled) {
+      onChange({ url: nextUrl });
+    } else {
+      setInternalUrl(nextUrl);
+    }
+    if (error) setError("");
+  };
 
   const add = () => {
     const parsed = parseVideoUrl(url);
@@ -153,10 +130,8 @@ export function VideoUrlForm({ onAdd }) {
       );
       return;
     }
-    onAdd(createVideoItem(url, description));
-    setUrl("");
-    setDescription("");
-    setError("");
+    onAdd?.(createVideoItem(url));
+    updateDraft("");
   };
 
   return (
@@ -170,35 +145,58 @@ export function VideoUrlForm({ onAdd }) {
           className="form-input"
           placeholder="https://www.youtube.com/watch?v=..."
           value={url}
-          onChange={(event) => {
-            setUrl(event.target.value);
-            if (error) setError("");
-          }}
+          onChange={(event) => updateDraft(event.target.value)}
           onKeyDown={(event) => {
-            // Enter must not submit the surrounding form.
             if (event.key === "Enter") {
               event.preventDefault();
-              add();
+              if (showAddButton) add();
             }
           }}
         />
       </label>
-      <label className="video-url-field">
-        <span className="form-label">{t("videoDescription")}</span>
-        <textarea
-          className="form-input form-textarea"
-          rows={2}
-          placeholder={t("videoDescriptionPlaceholder")}
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </label>
       {error && <p className="error-text">{error}</p>}
-      <div>
-        <button type="button" className="btn btn--soft btn--sm" onClick={add}>
-          + {t("addVideoUrl")}
-        </button>
-      </div>
+      {showAddButton && (
+        <div>
+          <button type="button" className="btn btn--soft btn--sm" onClick={add}>
+            + {t("addVideoUrl")}
+          </button>
+        </div>
+      )}
     </div>
+  );
+}
+
+export function VideoPlayer({ item }) {
+  const { t } = useLanguage();
+  const url = typeof item === "string" ? item : item?.url;
+  const parsed = parseVideoUrl(url);
+
+  if (!parsed.ok) {
+    return <span className="asset-file-name">{url}</span>;
+  }
+
+  if (parsed.embedUrl) {
+    return (
+      <div className="video-embed-wrapper">
+        <iframe
+          className="video-embed-frame"
+          src={parsed.embedUrl}
+          title={item?.title || item?.name || t("videoPlayer")}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowFullScreen
+        />
+      </div>
+    );
+  }
+
+  return (
+    <a
+      className="asset-file-link"
+      href={parsed.url}
+      target="_blank"
+      rel="noreferrer"
+    >
+      {item?.title || item?.name || parsed.url}
+    </a>
   );
 }

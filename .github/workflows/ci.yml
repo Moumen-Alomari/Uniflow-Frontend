@@ -2,7 +2,7 @@ name: React Vite CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "unit-test-ci" ]
   pull_request:
     branches: [ "main" ]
 

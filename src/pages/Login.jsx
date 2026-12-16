@@ -11,6 +11,10 @@ export default function Login() {
   const t = (key) => translations.en[key] ?? key;
   usePageTitle("Login");
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, []);
+
   const [form, setForm] = useState({
     university_id: "",
     password: "",
@@ -19,6 +23,7 @@ export default function Login() {
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (user) navigate("/dashboard", { replace: true });
@@ -43,11 +48,14 @@ export default function Login() {
     e.preventDefault();
     if (!validate()) return;
     setServerError("");
+    setIsSubmitting(true);
     try {
       await login(form);
       navigate("/dashboard", { replace: true });
     } catch (error) {
       setServerError(error.message || "Unable to sign in. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -141,9 +149,9 @@ export default function Login() {
           <button
             type="submit"
             className="btn btn--primary btn--block"
-            disabled={authLoading}
+            disabled={authLoading || isSubmitting}
           >
-            {authLoading ? "Signing in..." : t("signIn")}
+            {authLoading || isSubmitting ? <><span className="loading-spinner" aria-hidden="true" />Signing in...</> : t("signIn")}
           </button>
         </form>
       </div>

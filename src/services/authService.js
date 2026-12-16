@@ -2,7 +2,6 @@ import { apiRequest, isApiConfigured, unwrapData } from "./api";
 
 export async function signIn({ university_id, password }) {
   if (!isApiConfigured) {
-    // Local-only preview mode. Configure VITE_API_BASE_URL to use Laravel authentication.
     return {
       user: {
         id: `local-${university_id}`,
@@ -20,7 +19,7 @@ export async function signIn({ university_id, password }) {
     await apiRequest("/login", {
       method: "POST",
       body: JSON.stringify({ university_id, password }),
-    }),
+    })
   );
 
   const token = payload?.access_token || payload?.token || "";
@@ -43,26 +42,42 @@ export async function signOut() {
   }
 }
 
-export async function updateProfile(data) {
+export async function updateProfile(data, imageFile) {
   if (!isApiConfigured) return data;
+
+  // ✅ استخدام المسار الصحيح من Postman
+  // نحتاج معرف المدرّس (user.id أو user.teacher_id حسب ما يرجعه السيرفر عند تسجيل الدخول)
+  const teacherId = data.id || data.teacher_id || data.user_id; 
+  
+  if (!teacherId) throw new Error("معرف المدرّس غير موجود");
+
+  const formData = new FormData();
+  formData.append("_method", "PUT"); // مطلوب للسيرفر
+  formData.append("name", data.name || "");
+  formData.append("university_id", data.university_id || "");
+  formData.append("email", data.email || "");
+  formData.append("phone", data.phone || "");
+  
+  if (imageFile) {
+    formData.append("photo", imageFile);
+  }
+
+  // ✅ إرسال الطلب للمسار الصحيح
   const payload = unwrapData(
-    await apiRequest("/user/profile", {
-      method: "PUT",
-      body: JSON.stringify(data),
-    }),
+    await apiRequest(`/teachers/${teacherId}`, {
+      method: "POST",
+      body: formData,
+    })
   );
-  return (
-    payload?.user || (payload?.id || payload?.university_id ? payload : data)
-  );
+  
+  return payload?.teacher || payload; // السيرفر يرجع 'teacher' في الرد
 }
 
 export async function changePassword({ currentPassword, newPassword }) {
   if (!isApiConfigured) {
-    // Local-only preview mode: there is no server-side password to update.
     return { message: "Password changed" };
   }
 
-  // Laravel convention: current_password, password, password_confirmation.
   const payload = unwrapData(
     await apiRequest("/password", {
       method: "PUT",
@@ -71,10 +86,9 @@ export async function changePassword({ currentPassword, newPassword }) {
         password: newPassword,
         password_confirmation: newPassword,
       }),
-    }),
+    })
   );
 
-  // 🔑 خزّن التوكن الجديد إذا رجع من الـ backend
   const newToken = payload?.token;
   if (newToken) {
     if (localStorage.getItem("teacher_token")) {

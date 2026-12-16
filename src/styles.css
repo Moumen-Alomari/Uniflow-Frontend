@@ -1731,3 +1731,103 @@ select {
   flex-basis: 100%;
   margin: 0;
 }
+
+
+
+
+/* Consistent, balanced text placement inside course and information cards */
+.course-card-body {
+  align-items: stretch;
+  text-align: start;
+}
+.course-card-name,
+.course-card-desc {
+  width: 100%;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.course-card-name {
+  line-height: 1.4;
+  min-height: 2.8em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.course-card-desc {
+  line-height: 1.65;
+  min-height: 3.3em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+.meta-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  gap: 5px;
+}
+.meta-box-label,
+.meta-box-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.meta-box-value {
+  line-height: 1.35;
+}
+.asset-item,
+.file-name {
+  line-height: 1.5;
+}
+.asset-file-name,
+.asset-file-link {
+  line-height: 1.5;
+}
+
+/* Small inline loading indicator used only by submit/save actions */
+.loading-spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: uniflow-spin 0.7s linear infinite;
+}
+@keyframes uniflow-spin {
+  to { transform: rotate(360deg); }
+}
+.btn:disabled {
+  cursor: wait;
+  opacity: 0.78;
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner { animation-duration: 1.8s; }
+}
+
+/* Center content inside course cards */
+.course-card {
+  text-align: center;
+}
+
+.course-card-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.course-card-name,
+.course-card-desc,
+.course-card-date {
+  width: 100%;
+  text-align: center;
+}
+
+.course-card-body .btn {
+  align-self: center;
+}
